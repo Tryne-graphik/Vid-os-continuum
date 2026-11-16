@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Anime Tracker Continuum (v6)
 // @namespace    esprit-donghua-tracker-v6
-// @version      7.25.0
+// @version      7.26.0
 // @description  Suite de esprit-donghua-suivi-progression-v4 (v4 restait limite a esprit-donghua.xyz/Odysee) : meme principe (calque plein ecran, jamais recharge, iframe du lecteur natif pilotee par un second script injecte) mais etendu a 4 familles de sites - esprit-donghua.xyz (Odysee), animoflix.to (video.sibnet.ru), anime-sama.to (video.sibnet.ru) et odysee.com en navigation directe (playlist reconstruite via l'API publique Odysee) - avec UNE seule liste de suivi, groupee par site. Script independant de v4 (storage isole) : le fichier v4.36 reste intact sur le disque mais doit etre DESACTIVE dans Tampermonkey pour eviter un doublon de calque sur esprit-donghua.xyz.
 // @match        https://esprit-donghua.xyz/*
 // @match        https://odysee.com/*
@@ -442,8 +442,34 @@
             } catch (e) { giveUp(String(e)); }
         }
 
+        // v7.25.1 : journal des actions sur la balise video (diagnostic E466 : lecture bloquee a rs=1 dans Chrome seulement).
+        // Chaque currentTime=, play(), pause(), muted= est note avec son auteur (script ou Odysee) + les evenements de lecture ;
+        // envoye a la page (message 'journal') qui le garde (Plus > Diagnostic, et attribut data-vc-journal sur <html>). 150 lignes max.
+        function journalVideo(video) {
+            let n = 0;
+            const t0 = performance.now();
+            const who = () => { try { const s = (new Error().stack || '').split('\n').slice(3, 5).join(' ').replace(/chrome-extension:\/\/[^\s)]*\/userscript\.html:/g, 'script:').replace(/https?:\/\/[^\s)]*\/([^\s/)]*\.js):/g, '$1:'); return (/script:|userscript/.test(s) ? 'SCRIPT ' : 'odysee ') + s.replace(/\s+/g, ' ').slice(0, 90); } catch (e) { return '?'; } };
+            const post = (m) => {
+                if (++n > 150) return;
+                const line = ((performance.now() - t0) / 1000).toFixed(1) + 's t=' + video.currentTime.toFixed(1) + ' rs=' + video.readyState + ' ' + m;
+                console.log('[AnimeTracker v6] (journal) ' + line);
+                try { window.parent.postMessage({ type: MSG_PREFIX + 'journal', m: line }, '*'); } catch (e) {}
+            };
+            try {
+                // prototype du monde « page » (unsafeWindow) : sinon les appels d'Odysee ne passent pas par nos crochets. Une seule balise video dans ce cadre.
+                const W = (typeof unsafeWindow !== 'undefined' && unsafeWindow) || window, P = W.HTMLMediaElement.prototype;
+                const d = Object.getOwnPropertyDescriptor(P, 'currentTime'), dm = Object.getOwnPropertyDescriptor(P, 'muted');
+                if (d && d.set) Object.defineProperty(P, 'currentTime', { configurable: true, get() { return d.get.call(this); }, set(v) { post('currentTime=' + (+v).toFixed(1) + ' par ' + who()); d.set.call(this, v); } });
+                if (dm && dm.set) Object.defineProperty(P, 'muted', { configurable: true, get() { return dm.get.call(this); }, set(v) { post('muted=' + v + ' par ' + who()); dm.set.call(this, v); } });
+                ['play', 'pause', 'load'].forEach((k) => { const o = P[k]; P[k] = function () { post(k + '() par ' + who()); return o.apply(this, arguments); }; });
+            } catch (e) { post('instrumentation impossible : ' + e); }
+            ['loadstart', 'loadedmetadata', 'canplay', 'playing', 'waiting', 'stalled', 'seeking', 'seeked', 'emptied', 'error', 'ended', 'pause', 'play'].forEach((ev) => video.addEventListener(ev, () => post('evenement ' + ev + (ev === 'error' && video.error ? ' code ' + video.error.code : '') + ' src=' + (/^blob:/.test(video.currentSrc || '') ? 'blob' : (video.currentSrc ? 'direct' : 'vide'))), true));
+            post('journal demarre, paused=' + video.paused + ' muted=' + video.muted);
+        }
+
         waitForVideo((video) => {
             console.log('[AnimeTracker v6] (' + cfg.label + ') element video trouve');
+            journalVideo(video);
             turboLoad(video);
             video.addEventListener('play', () => { playbackStarted = true; }, { once: true });
             // v7.13 : état de lecture réel vers le panneau (il se masque quelques secondes après le début de la lecture)
@@ -1252,9 +1278,12 @@
         matchesUrl(url) { return url.indexOf('https://anime-sama.to/') === 0; },
         isPlayablePage(doc) { return !!doc.getElementById('playerDF'); },
         extract(doc, pageUrl) {
-            const scriptEl = Array.from(doc.querySelectorAll('script[src]')).find((s) => /episodes\.js/i.test(s.getAttribute('src') || ''));
-            if (!scriptEl) return Promise.resolve(null);
-            const episodesJsUrl = resolveUrl(scriptEl.getAttribute('src'), pageUrl);
+            // Depuis le 12/11/2026 la liste est ecrite dans la page (<script data-source="bdd">) avec des
+            // reperes "lien:N" ; l'adresse reelle vient de /api/lien.php (jeton epsJeton). Avant : episodes.js.
+            const inline = Array.from(doc.querySelectorAll('script:not([src])')).map((s) => s.textContent).find((t) => /var\s+eps\d+\s*=\s*\[/.test(t));
+            const scriptEl = inline ? null : Array.from(doc.querySelectorAll('script[src]')).find((s) => /episodes\.js/i.test(s.getAttribute('src') || ''));
+            if (!inline && !scriptEl) return Promise.resolve(null);
+            const episodesJsUrl = scriptEl ? resolveUrl(scriptEl.getAttribute('src'), pageUrl) : null;
             const titreEl = doc.getElementById('titreOeuvre');
             const seriesName = titreEl ? titreEl.textContent.trim() : null;
             // La page de saison/langue elle-meme sert de cle de serie (une
@@ -1262,9 +1291,14 @@
             // differente, comme pour un "anime" separe sur les autres sites).
             const seriesUrl = pageUrl.replace(/#.*$/, '');
 
-            return fetchPageHtml(episodesJsUrl).then((jsText) => {
+            return (inline ? Promise.resolve(inline) : fetchPageHtml(episodesJsUrl)).then((jsText) => {
                 const epsArrays = parseEpsArrays(jsText);
-                const embedByIndex = buildEmbedByIndex(epsArrays);
+                const jetonM = jsText.match(/var\s+epsJeton\s*=\s*["']([^"']+)["']/);
+                const lienJeton = jetonM ? jetonM[1] : null;
+                let epsMeta = {};
+                const metaM = jsText.match(/var\s+epsMeta\s*=\s*(\{[\s\S]*?\})\s*;/);
+                if (metaM) { try { epsMeta = JSON.parse(metaM[1]); } catch (e) { epsMeta = {}; } }
+                const embedByIndex = buildEmbedByIndex(epsArrays, epsMeta);
                 const totalEpisodes = embedByIndex.length;
                 if (totalEpisodes === 0) return null;
                 // Pas de trous possibles ici (tableau JS du site, un index =
@@ -1278,9 +1312,16 @@
                 const hashMatch = pageUrl.match(/#ep=(\d+)/);
                 let episodeIndex = hashMatch ? Math.max(0, Math.min(totalEpisodes - 1, parseInt(hashMatch[1], 10) - 1)) : 0;
 
-                return {
+                // Repere "lien:N" -> adresse reelle pour l'episode demande (les autres : a la demande,
+                // applyLoadedEpisode). Echec : embedSrc null, le lecteur natif du site reste utilisable.
+                const current = embedByIndex[episodeIndex];
+                return resolveAnimeSamaLien(current, lienJeton, seriesUrl).catch((e) => {
+                    console.log('[AnimeTracker v6] (anime-sama) lien de l\'episode illisible', e);
+                    return null;
+                }).then((embedNow) => ({
                     site: this.id, siteLabel: this.label, siteTag: this.tag, playerOrigin: this.playerOrigin, navStyle: 'index',
-                    embedSrc: embedByIndex[episodeIndex], pageUrl: seriesUrl, resumeUrl: resumeUrlsByIndex[episodeIndex],
+                    lienJeton: lienJeton,
+                    embedSrc: embedNow, pageUrl: seriesUrl, resumeUrl: resumeUrlsByIndex[episodeIndex],
                     seriesUrl: seriesUrl, seriesName: seriesName,
                     episodeLabel: 'Episode ' + (episodeIndex + 1),
                     episodeNumber: episodeIndex + 1,
@@ -1291,9 +1332,9 @@
                     latestEpisodeNumber: totalEpisodes, latestEpisodeUrl: seriesUrl + '#ep=' + totalEpisodes,
                     episodeIndex: episodeIndex, totalEpisodes: totalEpisodes, embedByIndex: embedByIndex,
                     episodeNumbersByIndex: episodeNumbersByIndex, resumeUrlsByIndex: resumeUrlsByIndex
-                };
+                }));
             }).catch((e) => {
-                console.log('[AnimeTracker v6] (anime-sama) echec lecture episodes.js', e);
+                console.log('[AnimeTracker v6] (anime-sama) echec lecture de la liste des episodes', e);
                 return null;
             });
         }
@@ -1327,17 +1368,35 @@
     // site, sibnet en 403 depuis 2026-10-01), sibnet en secours. null si
     // aucun hebergeur gere pour cet episode precis.
     const ANIME_SAMA_HOSTS = [/ansembed\.net/i, /sibnet\.ru/i];
-    function buildEmbedByIndex(epsArrays) {
+    function buildEmbedByIndex(epsArrays, epsMeta) {
+        // Repere "lien:N" : l'hebergeur est dans epsMeta (N -> [hote, ...]), pas dans l'adresse.
+        const hostText = (u) => { const m = /^lien:(\d+)$/.exec(u); return m ? ((epsMeta && epsMeta[m[1]]) || []).join(' ') : u; };
         const lecteurKeys = Object.keys(epsArrays).sort((a, b) => Number(a) - Number(b));
         const maxLen = lecteurKeys.reduce((max, k) => Math.max(max, epsArrays[k].length), 0);
         const result = [];
         for (let i = 0; i < maxLen; i++) {
             const urls = lecteurKeys.map((k) => epsArrays[k][i]).filter(Boolean);
             let found = null;
-            for (let h = 0; h < ANIME_SAMA_HOSTS.length && !found; h++) found = urls.find((u) => ANIME_SAMA_HOSTS[h].test(u)) || null;
+            for (let h = 0; h < ANIME_SAMA_HOSTS.length && !found; h++) found = urls.find((u) => ANIME_SAMA_HOSTS[h].test(hostText(u))) || null;
             result.push(found);
         }
         return result;
+    }
+
+    // "lien:N" -> adresse reelle via /api/lien.php?j=<jeton>&l=<N> (reponse {u: url}). Une adresse deja
+    // connue (ancien format, sibnet/ansembed direct) est rendue telle quelle. Memorise par repere.
+    const asLiensRecus = {};
+    function resolveAnimeSamaLien(token, jeton, pageUrl) {
+        if (!token || !/^lien:\d+$/.test(token)) return Promise.resolve(token || null);
+        if (asLiensRecus[token]) return Promise.resolve(asLiensRecus[token]);
+        if (!jeton) return Promise.reject(new Error('jeton de page absent'));
+        const url = resolveUrl('/api/lien.php?j=' + encodeURIComponent(jeton) + '&l=' + encodeURIComponent(token.slice(5)), pageUrl);
+        return fetchPageHtml(url).then((txt) => {
+            let d = null;
+            try { d = JSON.parse(txt); } catch (e) { d = null; }
+            if (!d || !d.u) throw new Error('reponse du site : ' + (d && d.erreur ? d.erreur : 'sans adresse'));
+            return (asLiensRecus[token] = d.u);
+        });
     }
 
     // ---- odysee.com (navigation directe, hors esprit-donghua.xyz) ----
@@ -3012,6 +3071,8 @@
         // ---- Nouveautes (v6.18) : encart repliable, ouvert d'office tant
         // que la version installee n'a pas ete "vue" (ouverture de l'encart).
         const CHANGELOG = [
+            ['7.26.0', ['Anime-Sama : le site a change de format le 12/11/2026 (liste des épisodes écrite dans la page, adresses vidéo demandées une à une au site) : le suivi et le lecteur refonctionnent.']],
+            ['7.25.1', ['Diagnostic : journal des actions sur la vidéo (sauts, lecture, pause, son, événements) pour comprendre un épisode qui reste bloqué ; visible dans « Copier le diagnostic ».']],
             ['7.25.0', ['Lecteur Odysee : qualité minimale 720p. Les qualités inférieures (144p, 360p…) sont retirées de la liste du flux avant que le lecteur la lise ; si le flux n’en propose aucune en 720p ou plus, il est laissé tel quel. Sans effet sur un fichier MP4 direct.']],
             ['7.24.3', ['Recherche YouTube : chaque vidéo proposée est vérifiée pour le traducteur (piste de sous-titres chinoise présente). Badge « traduisible » ou « pas de piste chinoise » ; les vidéos sans piste sont écartées s’il en reste d’autres.']],
             ['7.24.2', ['Correctif : le lecteur Odysee démarre même quand son bouton lecture n’apparaît qu’après plus de 10 s (avant : abandon du clic automatique, faux « Épisode indisponible » et lecture à lancer à la main) ; l’encadré disparaît dès que le lecteur répond.']],
@@ -3197,6 +3258,7 @@
             try { src = ytActive ? 'YouTube' : (overlayEls ? hostOf(overlayEls.playerFrame.src) + ' (lecteur ' + (playerCandidateIndex + 1) + '/' + playerCandidates.length + ')' : 'lecteur ferme'); } catch (e) {}
             L.push('Source : ' + src + ' | lecture en cours : ' + (playerPlaying ? 'oui' : 'non'));
             L.push('Statut : ' + (lastStatusText || '(vide)'));
+            if (journalLines.length) L.push('Journal du lecteur (' + journalLines.length + ' lignes) :\n' + journalLines.slice(-60).join('\n'));
             L.push('Etat de la video (iframe) : ' + (lastVState || 'aucun message recu'));
             L.push('Derniere erreur lue dans le lecteur : ' + (lastHostError || 'aucune'));
             L.push('Reglages : bascule auto YouTube ' + (isYtAutoSwitch() ? 'oui' : 'non') + ' | chaines masquees ' + Object.keys(ytBlocked()).length + ' | mode econome ' + (isEcoMemory() ? 'oui' : 'non') + ' (RAM annoncee : ' + (navigator.deviceMemory || '?') + ' Go)');
@@ -3617,7 +3679,7 @@
             return info.episodeIndex > 0;
         }
 
-        var lastVState = '', lastHostError = ''; // v7.24 : derniere erreur lue dans le lecteur (diagnostic)
+        var journalLines = [], lastVState = '', lastHostError = ''; // v7.24 : derniere erreur lue dans le lecteur (diagnostic)
         var lastStatusText = ''; // var : setStatus peut etre appele avant cette ligne (TDZ)
         function setStatus(text, warning) {
             lastStatusText = text;
@@ -3886,6 +3948,10 @@
                 triggerNextEpisode('fin reelle de la video');
             }
             if (type === 'activity') { showNavButtons(); panelWake(); }
+            if (type === 'journal') { // v7.25.1 : journal des actions sur la balise video (garde les 120 dernieres lignes ; lisible aussi via l'attribut data-vc-journal de <html>)
+                journalLines.push(String(event.data.m || '').slice(0, 260)); if (journalLines.length > 120) journalLines.shift();
+                try { document.documentElement.setAttribute('data-vc-journal', journalLines.join('\n')); } catch (e) {}
+            }
             if (type === 'vstate') lastVState = String(event.data.s || '').slice(0, 160) + ' @' + new Date().toTimeString().slice(0, 8);
             if (type === 'host-error') {
                 const k = event.data.kind;
@@ -4304,6 +4370,14 @@
 
         function applyLoadedEpisode(info, pushHistory, skipYoutubeLookup) {
             if (!info) throw new Error('episode introuvable ou aucun lecteur compatible pour cet episode');
+            // Anime-Sama (12/11/2026) : navigation dans la saison = repere "lien:N", adresse demandee au site ici.
+            if (typeof info.embedSrc === 'string' && /^lien:\d+$/.test(info.embedSrc)) {
+                setStatus('Recherche du lien de l\'episode ' + info.episodeNumber + '...');
+                resolveAnimeSamaLien(info.embedSrc, info.lienJeton, info.pageUrl)
+                    .then((u) => applyLoadedEpisode(Object.assign({}, info, { embedSrc: u }), pushHistory, skipYoutubeLookup))
+                    .catch((e) => setStatus('Lien de l\'episode ' + info.episodeNumber + ' indisponible (' + e.message + ') - utilise le lecteur du site.'));
+                return;
+            }
             // Serie passee sur YouTube : chercher d'abord cet episode la-bas.
             if (!skipYoutubeLookup && isYtAutoSwitch() && isYoutubeMode(info) && !getYoutubeOverrideUrl(info) && getYoutubeChannelAssociation(info)) {
                 setStatus('Recherche de l\'episode ' + info.episodeNumber + ' sur YouTube...');

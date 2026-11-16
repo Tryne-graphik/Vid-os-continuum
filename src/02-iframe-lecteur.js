@@ -272,8 +272,34 @@
             } catch (e) { giveUp(String(e)); }
         }
 
+        // v7.25.1 : journal des actions sur la balise video (diagnostic E466 : lecture bloquee a rs=1 dans Chrome seulement).
+        // Chaque currentTime=, play(), pause(), muted= est note avec son auteur (script ou Odysee) + les evenements de lecture ;
+        // envoye a la page (message 'journal') qui le garde (Plus > Diagnostic, et attribut data-vc-journal sur <html>). 150 lignes max.
+        function journalVideo(video) {
+            let n = 0;
+            const t0 = performance.now();
+            const who = () => { try { const s = (new Error().stack || '').split('\n').slice(3, 5).join(' ').replace(/chrome-extension:\/\/[^\s)]*\/userscript\.html:/g, 'script:').replace(/https?:\/\/[^\s)]*\/([^\s/)]*\.js):/g, '$1:'); return (/script:|userscript/.test(s) ? 'SCRIPT ' : 'odysee ') + s.replace(/\s+/g, ' ').slice(0, 90); } catch (e) { return '?'; } };
+            const post = (m) => {
+                if (++n > 150) return;
+                const line = ((performance.now() - t0) / 1000).toFixed(1) + 's t=' + video.currentTime.toFixed(1) + ' rs=' + video.readyState + ' ' + m;
+                console.log('[AnimeTracker v6] (journal) ' + line);
+                try { window.parent.postMessage({ type: MSG_PREFIX + 'journal', m: line }, '*'); } catch (e) {}
+            };
+            try {
+                // prototype du monde « page » (unsafeWindow) : sinon les appels d'Odysee ne passent pas par nos crochets. Une seule balise video dans ce cadre.
+                const W = (typeof unsafeWindow !== 'undefined' && unsafeWindow) || window, P = W.HTMLMediaElement.prototype;
+                const d = Object.getOwnPropertyDescriptor(P, 'currentTime'), dm = Object.getOwnPropertyDescriptor(P, 'muted');
+                if (d && d.set) Object.defineProperty(P, 'currentTime', { configurable: true, get() { return d.get.call(this); }, set(v) { post('currentTime=' + (+v).toFixed(1) + ' par ' + who()); d.set.call(this, v); } });
+                if (dm && dm.set) Object.defineProperty(P, 'muted', { configurable: true, get() { return dm.get.call(this); }, set(v) { post('muted=' + v + ' par ' + who()); dm.set.call(this, v); } });
+                ['play', 'pause', 'load'].forEach((k) => { const o = P[k]; P[k] = function () { post(k + '() par ' + who()); return o.apply(this, arguments); }; });
+            } catch (e) { post('instrumentation impossible : ' + e); }
+            ['loadstart', 'loadedmetadata', 'canplay', 'playing', 'waiting', 'stalled', 'seeking', 'seeked', 'emptied', 'error', 'ended', 'pause', 'play'].forEach((ev) => video.addEventListener(ev, () => post('evenement ' + ev + (ev === 'error' && video.error ? ' code ' + video.error.code : '') + ' src=' + (/^blob:/.test(video.currentSrc || '') ? 'blob' : (video.currentSrc ? 'direct' : 'vide'))), true));
+            post('journal demarre, paused=' + video.paused + ' muted=' + video.muted);
+        }
+
         waitForVideo((video) => {
             console.log('[AnimeTracker v6] (' + cfg.label + ') element video trouve');
+            journalVideo(video);
             turboLoad(video);
             video.addEventListener('play', () => { playbackStarted = true; }, { once: true });
             // v7.13 : état de lecture réel vers le panneau (il se masque quelques secondes après le début de la lecture)

@@ -172,9 +172,12 @@
         matchesUrl(url) { return url.indexOf('https://anime-sama.to/') === 0; },
         isPlayablePage(doc) { return !!doc.getElementById('playerDF'); },
         extract(doc, pageUrl) {
-            const scriptEl = Array.from(doc.querySelectorAll('script[src]')).find((s) => /episodes\.js/i.test(s.getAttribute('src') || ''));
-            if (!scriptEl) return Promise.resolve(null);
-            const episodesJsUrl = resolveUrl(scriptEl.getAttribute('src'), pageUrl);
+            // Depuis le 12/11/2026 la liste est ecrite dans la page (<script data-source="bdd">) avec des
+            // reperes "lien:N" ; l'adresse reelle vient de /api/lien.php (jeton epsJeton). Avant : episodes.js.
+            const inline = Array.from(doc.querySelectorAll('script:not([src])')).map((s) => s.textContent).find((t) => /var\s+eps\d+\s*=\s*\[/.test(t));
+            const scriptEl = inline ? null : Array.from(doc.querySelectorAll('script[src]')).find((s) => /episodes\.js/i.test(s.getAttribute('src') || ''));
+            if (!inline && !scriptEl) return Promise.resolve(null);
+            const episodesJsUrl = scriptEl ? resolveUrl(scriptEl.getAttribute('src'), pageUrl) : null;
             const titreEl = doc.getElementById('titreOeuvre');
             const seriesName = titreEl ? titreEl.textContent.trim() : null;
             // La page de saison/langue elle-meme sert de cle de serie (une
@@ -182,9 +185,14 @@
             // differente, comme pour un "anime" separe sur les autres sites).
             const seriesUrl = pageUrl.replace(/#.*$/, '');
 
-            return fetchPageHtml(episodesJsUrl).then((jsText) => {
+            return (inline ? Promise.resolve(inline) : fetchPageHtml(episodesJsUrl)).then((jsText) => {
                 const epsArrays = parseEpsArrays(jsText);
-                const embedByIndex = buildEmbedByIndex(epsArrays);
+                const jetonM = jsText.match(/var\s+epsJeton\s*=\s*["']([^"']+)["']/);
+                const lienJeton = jetonM ? jetonM[1] : null;
+                let epsMeta = {};
+                const metaM = jsText.match(/var\s+epsMeta\s*=\s*(\{[\s\S]*?\})\s*;/);
+                if (metaM) { try { epsMeta = JSON.parse(metaM[1]); } catch (e) { epsMeta = {}; } }
+                const embedByIndex = buildEmbedByIndex(epsArrays, epsMeta);
                 const totalEpisodes = embedByIndex.length;
                 if (totalEpisodes === 0) return null;
                 // Pas de trous possibles ici (tableau JS du site, un index =
@@ -198,9 +206,16 @@
                 const hashMatch = pageUrl.match(/#ep=(\d+)/);
                 let episodeIndex = hashMatch ? Math.max(0, Math.min(totalEpisodes - 1, parseInt(hashMatch[1], 10) - 1)) : 0;
 
-                return {
+                // Repere "lien:N" -> adresse reelle pour l'episode demande (les autres : a la demande,
+                // applyLoadedEpisode). Echec : embedSrc null, le lecteur natif du site reste utilisable.
+                const current = embedByIndex[episodeIndex];
+                return resolveAnimeSamaLien(current, lienJeton, seriesUrl).catch((e) => {
+                    console.log('[AnimeTracker v6] (anime-sama) lien de l\'episode illisible', e);
+                    return null;
+                }).then((embedNow) => ({
                     site: this.id, siteLabel: this.label, siteTag: this.tag, playerOrigin: this.playerOrigin, navStyle: 'index',
-                    embedSrc: embedByIndex[episodeIndex], pageUrl: seriesUrl, resumeUrl: resumeUrlsByIndex[episodeIndex],
+                    lienJeton: lienJeton,
+                    embedSrc: embedNow, pageUrl: seriesUrl, resumeUrl: resumeUrlsByIndex[episodeIndex],
                     seriesUrl: seriesUrl, seriesName: seriesName,
                     episodeLabel: 'Episode ' + (episodeIndex + 1),
                     episodeNumber: episodeIndex + 1,
@@ -211,9 +226,9 @@
                     latestEpisodeNumber: totalEpisodes, latestEpisodeUrl: seriesUrl + '#ep=' + totalEpisodes,
                     episodeIndex: episodeIndex, totalEpisodes: totalEpisodes, embedByIndex: embedByIndex,
                     episodeNumbersByIndex: episodeNumbersByIndex, resumeUrlsByIndex: resumeUrlsByIndex
-                };
+                }));
             }).catch((e) => {
-                console.log('[AnimeTracker v6] (anime-sama) echec lecture episodes.js', e);
+                console.log('[AnimeTracker v6] (anime-sama) echec lecture de la liste des episodes', e);
                 return null;
             });
         }
@@ -247,17 +262,35 @@
     // site, sibnet en 403 depuis 2026-10-01), sibnet en secours. null si
     // aucun hebergeur gere pour cet episode precis.
     const ANIME_SAMA_HOSTS = [/ansembed\.net/i, /sibnet\.ru/i];
-    function buildEmbedByIndex(epsArrays) {
+    function buildEmbedByIndex(epsArrays, epsMeta) {
+        // Repere "lien:N" : l'hebergeur est dans epsMeta (N -> [hote, ...]), pas dans l'adresse.
+        const hostText = (u) => { const m = /^lien:(\d+)$/.exec(u); return m ? ((epsMeta && epsMeta[m[1]]) || []).join(' ') : u; };
         const lecteurKeys = Object.keys(epsArrays).sort((a, b) => Number(a) - Number(b));
         const maxLen = lecteurKeys.reduce((max, k) => Math.max(max, epsArrays[k].length), 0);
         const result = [];
         for (let i = 0; i < maxLen; i++) {
             const urls = lecteurKeys.map((k) => epsArrays[k][i]).filter(Boolean);
             let found = null;
-            for (let h = 0; h < ANIME_SAMA_HOSTS.length && !found; h++) found = urls.find((u) => ANIME_SAMA_HOSTS[h].test(u)) || null;
+            for (let h = 0; h < ANIME_SAMA_HOSTS.length && !found; h++) found = urls.find((u) => ANIME_SAMA_HOSTS[h].test(hostText(u))) || null;
             result.push(found);
         }
         return result;
+    }
+
+    // "lien:N" -> adresse reelle via /api/lien.php?j=<jeton>&l=<N> (reponse {u: url}). Une adresse deja
+    // connue (ancien format, sibnet/ansembed direct) est rendue telle quelle. Memorise par repere.
+    const asLiensRecus = {};
+    function resolveAnimeSamaLien(token, jeton, pageUrl) {
+        if (!token || !/^lien:\d+$/.test(token)) return Promise.resolve(token || null);
+        if (asLiensRecus[token]) return Promise.resolve(asLiensRecus[token]);
+        if (!jeton) return Promise.reject(new Error('jeton de page absent'));
+        const url = resolveUrl('/api/lien.php?j=' + encodeURIComponent(jeton) + '&l=' + encodeURIComponent(token.slice(5)), pageUrl);
+        return fetchPageHtml(url).then((txt) => {
+            let d = null;
+            try { d = JSON.parse(txt); } catch (e) { d = null; }
+            if (!d || !d.u) throw new Error('reponse du site : ' + (d && d.erreur ? d.erreur : 'sans adresse'));
+            return (asLiensRecus[token] = d.u);
+        });
     }
 
     // ---- odysee.com (navigation directe, hors esprit-donghua.xyz) ----

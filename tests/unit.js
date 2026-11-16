@@ -91,6 +91,23 @@ const info = { seriesName: 'Ni Tian Zhizun (Against the Sky Supreme)', episodeNu
         ok(c.f('#EXTINF:4,\nseg.ts', 720) === '#EXTINF:4,\nseg.ts', 'hlsKeepHd : playlist media ignoree');
     }
 
+    // --- v7.26 : Anime-Sama, liste inline + reperes "lien:N" resolus via /api/lien.php (src/05-sites.js)
+    {
+        const src = fs.readFileSync(path.join(root, 'src/05-sites.js'), 'utf8'), a = src.indexOf('const SITE_ANIME_SAMA'), b = src.indexOf('// ---- odysee.com');
+        const asked = [];
+        const c = { console, Promise, JSON, Object, Array, Math, Number, RegExp, encodeURIComponent, URL,
+            resolveUrl: (h, base) => new URL(h, base).href,
+            fetchPageHtml: (u) => { asked.push(u); return Promise.resolve(JSON.stringify({ u: 'https://ansembed.net/e/' + /l=(\d+)/.exec(u)[1] })); }, PLAYER_ORIGIN_SIBNET: 'x' };
+        vm.createContext(c); vm.runInContext(src.slice(a, b) + ';this.S=SITE_ANIME_SAMA;this.R=resolveAnimeSamaLien', c);
+        const js = 'var eps1 = ["lien:10","lien:11","lien:12"];\nvar epsMeta = {"10":["ansembed.net"],"11":["vidmoly.biz"],"12":["video.sibnet.ru"]};\nvar epsJeton = "J.1";';
+        const doc = { querySelectorAll: (q) => (/:not/.test(q) ? [{ textContent: js }] : []), getElementById: () => ({ textContent: 'Serie' }) };
+        const i = await c.S.extract(doc, 'https://anime-sama.to/catalogue/x/saison1/vostfr/#ep=1');
+        ok(i && i.totalEpisodes === 3 && i.embedSrc === 'https://ansembed.net/e/10', 'anime-sama : episode courant resolu via l\'API');
+        ok(i.embedByIndex[1] === null && i.embedByIndex[2] === 'lien:12', 'anime-sama : hote non gere ecarte, sibnet garde en repere');
+        ok(asked.length === 1 && /j=J\.1&l=10$/.test(asked[0]) && asked[0].indexOf('https://anime-sama.to/api/lien.php') === 0, 'anime-sama : un seul appel, jeton transmis');
+        ok(await c.R('lien:12', 'J.1', 'https://anime-sama.to/') === 'https://ansembed.net/e/12', 'anime-sama : resolution a la demande');
+    }
+
     console.log(fails ? '\n' + fails + ' echec(s)' : '\ntout est bon');
     process.exit(fails ? 1 : 0);
 })();

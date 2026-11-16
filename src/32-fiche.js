@@ -259,6 +259,14 @@
 
         function applyLoadedEpisode(info, pushHistory, skipYoutubeLookup) {
             if (!info) throw new Error('episode introuvable ou aucun lecteur compatible pour cet episode');
+            // Anime-Sama (12/11/2026) : navigation dans la saison = repere "lien:N", adresse demandee au site ici.
+            if (typeof info.embedSrc === 'string' && /^lien:\d+$/.test(info.embedSrc)) {
+                setStatus('Recherche du lien de l\'episode ' + info.episodeNumber + '...');
+                resolveAnimeSamaLien(info.embedSrc, info.lienJeton, info.pageUrl)
+                    .then((u) => applyLoadedEpisode(Object.assign({}, info, { embedSrc: u }), pushHistory, skipYoutubeLookup))
+                    .catch((e) => setStatus('Lien de l\'episode ' + info.episodeNumber + ' indisponible (' + e.message + ') - utilise le lecteur du site.'));
+                return;
+            }
             // Serie passee sur YouTube : chercher d'abord cet episode la-bas.
             if (!skipYoutubeLookup && isYtAutoSwitch() && isYoutubeMode(info) && !getYoutubeOverrideUrl(info) && getYoutubeChannelAssociation(info)) {
                 setStatus('Recherche de l\'episode ' + info.episodeNumber + ' sur YouTube...');

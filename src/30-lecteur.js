@@ -292,7 +292,7 @@
             return info.episodeIndex > 0;
         }
 
-        var lastVState = '', lastHostError = ''; // v7.24 : derniere erreur lue dans le lecteur (diagnostic)
+        var journalLines = [], lastVState = '', lastHostError = ''; // v7.24 : derniere erreur lue dans le lecteur (diagnostic)
         var lastStatusText = ''; // var : setStatus peut etre appele avant cette ligne (TDZ)
         function setStatus(text, warning) {
             lastStatusText = text;
@@ -561,6 +561,10 @@
                 triggerNextEpisode('fin reelle de la video');
             }
             if (type === 'activity') { showNavButtons(); panelWake(); }
+            if (type === 'journal') { // v7.25.1 : journal des actions sur la balise video (garde les 120 dernieres lignes ; lisible aussi via l'attribut data-vc-journal de <html>)
+                journalLines.push(String(event.data.m || '').slice(0, 260)); if (journalLines.length > 120) journalLines.shift();
+                try { document.documentElement.setAttribute('data-vc-journal', journalLines.join('\n')); } catch (e) {}
+            }
             if (type === 'vstate') lastVState = String(event.data.s || '').slice(0, 160) + ' @' + new Date().toTimeString().slice(0, 8);
             if (type === 'host-error') {
                 const k = event.data.kind;
