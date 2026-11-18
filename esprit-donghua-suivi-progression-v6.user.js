@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Anime Tracker Continuum (v6)
 // @namespace    esprit-donghua-tracker-v6
-// @version      7.26.1
+// @version      7.26.2
 // @description  Suite de esprit-donghua-suivi-progression-v4 (v4 restait limite a esprit-donghua.xyz/Odysee) : meme principe (calque plein ecran, jamais recharge, iframe du lecteur natif pilotee par un second script injecte) mais etendu a 4 familles de sites - esprit-donghua.xyz (Odysee), animoflix.to (video.sibnet.ru), anime-sama.to (video.sibnet.ru) et odysee.com en navigation directe (playlist reconstruite via l'API publique Odysee) - avec UNE seule liste de suivi, groupee par site. Script independant de v4 (storage isole) : le fichier v4.36 reste intact sur le disque mais doit etre DESACTIVE dans Tampermonkey pour eviter un doublon de calque sur esprit-donghua.xyz.
 // @match        https://esprit-donghua.xyz/*
 // @match        https://odysee.com/*
@@ -1371,6 +1371,9 @@
     function buildEmbedByIndex(epsArrays, epsMeta) {
         // Repere "lien:N" : l'hebergeur est dans epsMeta (N -> [hote, ...]), pas dans l'adresse.
         const hostText = (u) => { const m = /^lien:(\d+)$/.exec(u); return m ? ((epsMeta && epsMeta[m[1]]) || []).join(' ') : u; };
+        // epsMeta absent / illisible / sans cet id : hebergeur inconnu. Dernier recours (apres ansembed puis sibnet) :
+        // on garde le repere, l'hote reel est controle a la resolution (resolveAnimeSamaLien).
+        const inconnu = (u) => /^lien:\d+$/.test(u) && !hostText(u);
         const lecteurKeys = Object.keys(epsArrays).sort((a, b) => Number(a) - Number(b));
         const maxLen = lecteurKeys.reduce((max, k) => Math.max(max, epsArrays[k].length), 0);
         const result = [];
@@ -1378,6 +1381,7 @@
             const urls = lecteurKeys.map((k) => epsArrays[k][i]).filter(Boolean);
             let found = null;
             for (let h = 0; h < ANIME_SAMA_HOSTS.length && !found; h++) found = urls.find((u) => ANIME_SAMA_HOSTS[h].test(hostText(u))) || null;
+            if (!found) found = urls.find(inconnu) || null;
             result.push(found);
         }
         return result;
@@ -3074,6 +3078,7 @@
         // ---- Nouveautes (v6.18) : encart repliable, ouvert d'office tant
         // que la version installee n'a pas ete "vue" (ouverture de l'encart).
         const CHANGELOG = [
+            ['7.26.2', ['Anime-Sama : si la liste des hébergeurs est absente ou illisible, les épisodes ne sont plus tous écartés. Traductions : une traduction qui s’arrête sans fichier n’est plus relancée en boucle.']],
             ['7.26.1', ['Anime-Sama : correctif du cache des liens (deux séries ou saisons pouvaient se partager l’adresse vidéo d’un même repère) et refus des adresses vidéo hors ansembed / sibnet.']],
             ['7.26.0', ['Anime-Sama : le site a change de format le 12/11/2026 (liste des épisodes écrite dans la page, adresses vidéo demandées une à une au site) : le suivi et le lecteur refonctionnent.']],
             ['7.25.1', ['Diagnostic : journal des actions sur la vidéo (sauts, lecture, pause, son, événements) pour comprendre un épisode qui reste bloqué ; visible dans « Copier le diagnostic ».']],

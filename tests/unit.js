@@ -106,6 +106,9 @@ const info = { seriesName: 'Ni Tian Zhizun (Against the Sky Supreme)', episodeNu
         ok(i.embedByIndex[1] === null && i.embedByIndex[2] === 'lien:12', 'anime-sama : hote non gere ecarte, sibnet garde en repere');
         ok(asked.length === 1 && /j=J\.1&l=10$/.test(asked[0]) && asked[0].indexOf('https://anime-sama.to/api/lien.php') === 0, 'anime-sama : un seul appel, jeton transmis');
         ok(await c.R('lien:12', 'J.1', 'https://anime-sama.to/') === 'https://ansembed.net/e/12', 'anime-sama : resolution a la demande');
+        const doc2 = { querySelectorAll: (q) => (/:not/.test(q) ? [{ textContent: 'var eps1 = ["lien:20","lien:21"];\nvar epsJeton = "J.3";' }] : []), getElementById: () => ({ textContent: 'Serie' }) };
+        const i2 = await c.S.extract(doc2, 'https://anime-sama.to/catalogue/y/saison1/vostfr/#ep=1');
+        ok(i2 && i2.embedSrc === 'https://ansembed.net/e/20' && i2.embedByIndex[1] === 'lien:21', 'anime-sama : epsMeta absent, episodes gardes (hote controle a la resolution)');
         ok(await c.R('lien:12', 'J.2', 'https://anime-sama.to/') === 'https://ansembed.net/e/12b', 'anime-sama : meme repere, autre serie (jeton) : pas de cache croise');
         ok(await c.R('lien:99', 'J.1', 'https://anime-sama.to/').then(() => false, () => true), 'anime-sama : adresse d\'un hote non gere refusee');
     }

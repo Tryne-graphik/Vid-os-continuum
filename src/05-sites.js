@@ -265,6 +265,9 @@
     function buildEmbedByIndex(epsArrays, epsMeta) {
         // Repere "lien:N" : l'hebergeur est dans epsMeta (N -> [hote, ...]), pas dans l'adresse.
         const hostText = (u) => { const m = /^lien:(\d+)$/.exec(u); return m ? ((epsMeta && epsMeta[m[1]]) || []).join(' ') : u; };
+        // epsMeta absent / illisible / sans cet id : hebergeur inconnu. Dernier recours (apres ansembed puis sibnet) :
+        // on garde le repere, l'hote reel est controle a la resolution (resolveAnimeSamaLien).
+        const inconnu = (u) => /^lien:\d+$/.test(u) && !hostText(u);
         const lecteurKeys = Object.keys(epsArrays).sort((a, b) => Number(a) - Number(b));
         const maxLen = lecteurKeys.reduce((max, k) => Math.max(max, epsArrays[k].length), 0);
         const result = [];
@@ -272,6 +275,7 @@
             const urls = lecteurKeys.map((k) => epsArrays[k][i]).filter(Boolean);
             let found = null;
             for (let h = 0; h < ANIME_SAMA_HOSTS.length && !found; h++) found = urls.find((u) => ANIME_SAMA_HOSTS[h].test(hostText(u))) || null;
+            if (!found) found = urls.find(inconnu) || null;
             result.push(found);
         }
         return result;

@@ -18,7 +18,8 @@ function start(id, t) {
   const p = spawn(process.execPath, [path.join(__dirname, 'traduire.js'), 'https://www.youtube.com/watch?v=' + id, '--moteur', 'deepseek', '--src', 'zh', '--start', String(t)], { env: process.env });
   const j = { p, err: '', t0: Date.now() }; jobs.set(id, j);
   p.stderr.on('data', d => j.err += d); p.stdout.on('data', d => j.err += d);
-  p.on('close', c => { if (c === 0) jobs.delete(id); else { j.err = j.err.slice(-300); j.failed = true; setTimeout(() => jobs.delete(id), 600e3); } }); // échec mémorisé 10 min : pas de boucle payante
+  p.on('close', c => { if (c === 0 && fs.existsSync(f(id))) jobs.delete(id); else { // sortie 0 sans .vtt = echec aussi, sinon la requete suivante relancerait (et paierait) une traduction
+    if (c === 0) j.err += ' (sortie sans fichier .vtt)'; j.err = j.err.slice(-300); j.failed = true; setTimeout(() => jobs.delete(id), 600e3); } }); // échec mémorisé 10 min : pas de boucle payante
 }
 http.createServer((q, r) => {
   const u = new URL(q.url, 'http://x'), id = u.searchParams.get('v') || '';
