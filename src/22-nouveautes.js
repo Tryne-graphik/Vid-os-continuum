@@ -1,6 +1,7 @@
         // ---- Nouveautes (v6.18) : encart repliable, ouvert d'office tant
         // que la version installee n'a pas ete "vue" (ouverture de l'encart).
         const CHANGELOG = [
+            ['7.26.1', ['Anime-Sama : correctif du cache des liens (deux séries ou saisons pouvaient se partager l’adresse vidéo d’un même repère) et refus des adresses vidéo hors ansembed / sibnet.']],
             ['7.26.0', ['Anime-Sama : le site a change de format le 12/11/2026 (liste des épisodes écrite dans la page, adresses vidéo demandées une à une au site) : le suivi et le lecteur refonctionnent.']],
             ['7.25.1', ['Diagnostic : journal des actions sur la vidéo (sauts, lecture, pause, son, événements) pour comprendre un épisode qui reste bloqué ; visible dans « Copier le diagnostic ».']],
             ['7.25.0', ['Lecteur Odysee : qualité minimale 720p. Les qualités inférieures (144p, 360p…) sont retirées de la liste du flux avant que le lecteur la lise ; si le flux n’en propose aucune en 720p ou plus, il est laissé tel quel. Sans effet sur un fichier MP4 direct.']],

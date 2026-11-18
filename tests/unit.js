@@ -97,7 +97,7 @@ const info = { seriesName: 'Ni Tian Zhizun (Against the Sky Supreme)', episodeNu
         const asked = [];
         const c = { console, Promise, JSON, Object, Array, Math, Number, RegExp, encodeURIComponent, URL,
             resolveUrl: (h, base) => new URL(h, base).href,
-            fetchPageHtml: (u) => { asked.push(u); return Promise.resolve(JSON.stringify({ u: 'https://ansembed.net/e/' + /l=(\d+)/.exec(u)[1] })); }, PLAYER_ORIGIN_SIBNET: 'x' };
+            fetchPageHtml: (u) => { asked.push(u); return Promise.resolve(JSON.stringify({ u: (/l=99$/.test(u) ? 'https://evil.example/?x=sibnet.ru' : 'https://ansembed.net/e/' + /l=(\d+)/.exec(u)[1] + (/j=J\.2/.test(u) ? 'b' : '')) })); }, PLAYER_ORIGIN_SIBNET: 'x' };
         vm.createContext(c); vm.runInContext(src.slice(a, b) + ';this.S=SITE_ANIME_SAMA;this.R=resolveAnimeSamaLien', c);
         const js = 'var eps1 = ["lien:10","lien:11","lien:12"];\nvar epsMeta = {"10":["ansembed.net"],"11":["vidmoly.biz"],"12":["video.sibnet.ru"]};\nvar epsJeton = "J.1";';
         const doc = { querySelectorAll: (q) => (/:not/.test(q) ? [{ textContent: js }] : []), getElementById: () => ({ textContent: 'Serie' }) };
@@ -106,6 +106,8 @@ const info = { seriesName: 'Ni Tian Zhizun (Against the Sky Supreme)', episodeNu
         ok(i.embedByIndex[1] === null && i.embedByIndex[2] === 'lien:12', 'anime-sama : hote non gere ecarte, sibnet garde en repere');
         ok(asked.length === 1 && /j=J\.1&l=10$/.test(asked[0]) && asked[0].indexOf('https://anime-sama.to/api/lien.php') === 0, 'anime-sama : un seul appel, jeton transmis');
         ok(await c.R('lien:12', 'J.1', 'https://anime-sama.to/') === 'https://ansembed.net/e/12', 'anime-sama : resolution a la demande');
+        ok(await c.R('lien:12', 'J.2', 'https://anime-sama.to/') === 'https://ansembed.net/e/12b', 'anime-sama : meme repere, autre serie (jeton) : pas de cache croise');
+        ok(await c.R('lien:99', 'J.1', 'https://anime-sama.to/').then(() => false, () => true), 'anime-sama : adresse d\'un hote non gere refusee');
     }
 
     console.log(fails ? '\n' + fails + ' echec(s)' : '\ntout est bon');

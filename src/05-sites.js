@@ -282,14 +282,17 @@
     const asLiensRecus = {};
     function resolveAnimeSamaLien(token, jeton, pageUrl) {
         if (!token || !/^lien:\d+$/.test(token)) return Promise.resolve(token || null);
-        if (asLiensRecus[token]) return Promise.resolve(asLiensRecus[token]);
         if (!jeton) return Promise.reject(new Error('jeton de page absent'));
+        const cle = jeton + ':' + token; // le repere seul n'est pas unique : "lien:1" existe dans chaque serie/saison
+        if (asLiensRecus[cle]) return Promise.resolve(asLiensRecus[cle]);
         const url = resolveUrl('/api/lien.php?j=' + encodeURIComponent(jeton) + '&l=' + encodeURIComponent(token.slice(5)), pageUrl);
         return fetchPageHtml(url).then((txt) => {
             let d = null;
             try { d = JSON.parse(txt); } catch (e) { d = null; }
             if (!d || !d.u) throw new Error('reponse du site : ' + (d && d.erreur ? d.erreur : 'sans adresse'));
-            return (asLiensRecus[token] = d.u);
+            let hote = ''; try { const p = new URL(d.u); hote = p.protocol === 'https:' ? p.hostname : ''; } catch (e) {}
+            if (!ANIME_SAMA_HOSTS.some((re) => re.test(hote))) throw new Error('adresse refusee (hote non gere)');
+            return (asLiensRecus[cle] = d.u);
         });
     }
 

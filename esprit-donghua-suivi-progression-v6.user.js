@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Anime Tracker Continuum (v6)
 // @namespace    esprit-donghua-tracker-v6
-// @version      7.26.0
+// @version      7.26.1
 // @description  Suite de esprit-donghua-suivi-progression-v4 (v4 restait limite a esprit-donghua.xyz/Odysee) : meme principe (calque plein ecran, jamais recharge, iframe du lecteur natif pilotee par un second script injecte) mais etendu a 4 familles de sites - esprit-donghua.xyz (Odysee), animoflix.to (video.sibnet.ru), anime-sama.to (video.sibnet.ru) et odysee.com en navigation directe (playlist reconstruite via l'API publique Odysee) - avec UNE seule liste de suivi, groupee par site. Script independant de v4 (storage isole) : le fichier v4.36 reste intact sur le disque mais doit etre DESACTIVE dans Tampermonkey pour eviter un doublon de calque sur esprit-donghua.xyz.
 // @match        https://esprit-donghua.xyz/*
 // @match        https://odysee.com/*
@@ -1388,14 +1388,17 @@
     const asLiensRecus = {};
     function resolveAnimeSamaLien(token, jeton, pageUrl) {
         if (!token || !/^lien:\d+$/.test(token)) return Promise.resolve(token || null);
-        if (asLiensRecus[token]) return Promise.resolve(asLiensRecus[token]);
         if (!jeton) return Promise.reject(new Error('jeton de page absent'));
+        const cle = jeton + ':' + token; // le repere seul n'est pas unique : "lien:1" existe dans chaque serie/saison
+        if (asLiensRecus[cle]) return Promise.resolve(asLiensRecus[cle]);
         const url = resolveUrl('/api/lien.php?j=' + encodeURIComponent(jeton) + '&l=' + encodeURIComponent(token.slice(5)), pageUrl);
         return fetchPageHtml(url).then((txt) => {
             let d = null;
             try { d = JSON.parse(txt); } catch (e) { d = null; }
             if (!d || !d.u) throw new Error('reponse du site : ' + (d && d.erreur ? d.erreur : 'sans adresse'));
-            return (asLiensRecus[token] = d.u);
+            let hote = ''; try { const p = new URL(d.u); hote = p.protocol === 'https:' ? p.hostname : ''; } catch (e) {}
+            if (!ANIME_SAMA_HOSTS.some((re) => re.test(hote))) throw new Error('adresse refusee (hote non gere)');
+            return (asLiensRecus[cle] = d.u);
         });
     }
 
@@ -3071,6 +3074,7 @@
         // ---- Nouveautes (v6.18) : encart repliable, ouvert d'office tant
         // que la version installee n'a pas ete "vue" (ouverture de l'encart).
         const CHANGELOG = [
+            ['7.26.1', ['Anime-Sama : correctif du cache des liens (deux séries ou saisons pouvaient se partager l’adresse vidéo d’un même repère) et refus des adresses vidéo hors ansembed / sibnet.']],
             ['7.26.0', ['Anime-Sama : le site a change de format le 12/11/2026 (liste des épisodes écrite dans la page, adresses vidéo demandées une à une au site) : le suivi et le lecteur refonctionnent.']],
             ['7.25.1', ['Diagnostic : journal des actions sur la vidéo (sauts, lecture, pause, son, événements) pour comprendre un épisode qui reste bloqué ; visible dans « Copier le diagnostic ».']],
             ['7.25.0', ['Lecteur Odysee : qualité minimale 720p. Les qualités inférieures (144p, 360p…) sont retirées de la liste du flux avant que le lecteur la lise ; si le flux n’en propose aucune en 720p ou plus, il est laissé tel quel. Sans effet sur un fichier MP4 direct.']],
