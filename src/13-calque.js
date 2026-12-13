@@ -9,7 +9,7 @@
         let overlayEls = null;
         let outroSkipSuspended = false;
         let newEpisodes = {};
-        let latestKnownEpisode = {};
+        let latestKnownEpisode = (function () { try { const v = GM_getValue('latestKnown', {}); return v && typeof v === 'object' ? v : {}; } catch (e) { return {}; } })(); // garde le dernier episode connu entre deux chargements (7.27.0)
         let lastNewEpisodesCheckAt = null;
 
         // ---- Detection "chargement tres lent" (surcharge serveur probable) ----

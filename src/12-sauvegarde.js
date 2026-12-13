@@ -128,8 +128,41 @@
             return writeBackupFile().then((wrote) => { if (!wrote) downloadHtml('ma-progression-anime-tracker.html'); });
         }
         function exportProgress() { saveProgressBackup(); }
+        // Copies internes (7.28.0) : une photo du suivi + de l'historique par jour (7 derniers jours), gardee dans le
+        // stockage Tampermonkey. Restauration = bouton « Copies internes » (la copie « avant restauration » permet d'annuler).
+        const INTERNAL_BACKUP_DAYS = 7;
+        function takeInternalSnapshot(label) {
+            try {
+                const progress = loadProgress();
+                if (Object.keys(progress).length === 0) return;
+                const all = GM_getValue('internalBackups', {});
+                const day = label || new Date().toISOString().slice(0, 10);
+                if (!label && all[day]) return;
+                all[day] = { at: new Date().toISOString(), progress: progress, history: loadHistory() };
+                const days = Object.keys(all).filter((k) => /^\d{4}-\d{2}-\d{2}$/.test(k)).sort();
+                days.slice(0, Math.max(0, days.length - INTERNAL_BACKUP_DAYS)).forEach((k) => delete all[k]);
+                GM_setValue('internalBackups', all);
+            } catch (e) { console.log('[AnimeTracker v6] copie interne impossible', e); }
+        }
+        function restoreInternalBackup() {
+            const all = GM_getValue('internalBackups', {});
+            const keys = Object.keys(all).sort().reverse();
+            if (!keys.length) { alert('Aucune copie interne pour le moment (la premiere est faite au prochain chargement d\'une page geree).'); return; }
+            const line = (k, i) => (i + 1) + ' = ' + (k === 'avant-restauration' ? 'avant la derniere restauration' : k) + ' (' + Object.keys(all[k].progress || {}).length + ' series)';
+            const pick = prompt('Restaurer une copie interne du suivi :\n' + keys.map(line).join('\n') + '\n\nNumero de la copie (la situation actuelle sera gardee en « avant restauration ») :');
+            const k = keys[Number(pick) - 1];
+            if (!k) return;
+            if (!confirm('Remplacer le suivi et l\'historique actuels par la copie « ' + k + ' » ?')) return;
+            const snap = all[k];
+            takeInternalSnapshot('avant-restauration');
+            saveProgress(snap.progress || {});
+            saveHistory(snap.history || {});
+            alert('Copie restauree. La page va se recharger.');
+            location.reload();
+        }
         function maybeAutoExport() {
             if (Object.keys(loadProgress()).length === 0) return;
+            takeInternalSnapshot();
             const today = new Date().toISOString().slice(0, 10);
             if (GM_getValue('lastAutoExport', null) === today) return;
             saveProgressBackup();

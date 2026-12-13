@@ -74,6 +74,7 @@
                 });
                 const firstCheck = !lastNewEpisodesCheckAt;
                 lastNewEpisodesCheckAt = new Date();
+                try { GM_setValue('latestKnown', latestKnownEpisode); } catch (e) {}
                 pushToSidebar();
                 if (changed || firstCheck) buildPersistentPanel();
                 refreshTrackingPopup();

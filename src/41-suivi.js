@@ -433,6 +433,7 @@
                 plusMenuItem([menuItem('sauvegarde', 'Sauvegarde',
                     '<div class="vc-row"><button id="ep-export-panel">Exporter</button><button id="ep-import-panel">Importer</button></div>' +
                     '<button id="ep-choose-backup">Fichier de sauvegarde</button>' +
+                    '<button id="ep-internal-backups" title="7 derniers jours, gardés dans Tampermonkey">Copies internes</button>' +
                     '<button id="ep-reauth-backup">Redonner l\'accès</button>' +
                     '<span id="ep-backup-status" class="vc-note"></span>' +
                     '<input type="file" id="ep-import-file" accept=".html,.htm" style="display:none;">'),
@@ -486,6 +487,8 @@
                 });
             }
 
+            const internalBtn = panel.querySelector('#ep-internal-backups');
+            if (internalBtn) internalBtn.addEventListener('click', restoreInternalBackup);
             const chooseBackupBtn = panel.querySelector('#ep-choose-backup');
             if (chooseBackupBtn) chooseBackupBtn.addEventListener('click', chooseBackupFile);
             const reauthBackupBtn = panel.querySelector('#ep-reauth-backup');
@@ -559,6 +562,7 @@
         });
         GM_registerMenuCommand('Exporter en fichier', exportProgress);
         GM_registerMenuCommand('Choisir le fichier de sauvegarde', chooseBackupFile);
+        GM_registerMenuCommand('Restaurer une copie interne', restoreInternalBackup);
         GM_registerMenuCommand('Ouvrir le lecteur', () => startEpisode(getEpisodeInfoForCurrentPage(), 'commande menu'));
 
         // Vignettes anime-sama (v6.18) : elles menent a la page de saison, ou

@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Anime Tracker Continuum (v6)
 // @namespace    esprit-donghua-tracker-v6
-// @version      7.26.3
+// @version      7.28.0
 // @description  Suite de esprit-donghua-suivi-progression-v4 (v4 restait limite a esprit-donghua.xyz/Odysee) : meme principe (calque plein ecran, jamais recharge, iframe du lecteur natif pilotee par un second script injecte) mais etendu a 4 familles de sites - esprit-donghua.xyz (Odysee), animoflix.to (video.sibnet.ru), anime-sama.to (video.sibnet.ru) et odysee.com en navigation directe (playlist reconstruite via l'API publique Odysee) - avec UNE seule liste de suivi, groupee par site. Script independant de v4 (storage isole) : le fichier v4.36 reste intact sur le disque mais doit etre DESACTIVE dans Tampermonkey pour eviter un doublon de calque sur esprit-donghua.xyz.
 // @match        https://esprit-donghua.xyz/*
 // @match        https://odysee.com/*
@@ -1900,6 +1900,23 @@
             } catch (e) { console.log('[AnimeTracker v6] migration .to -> .tv', e); }
         })();
 
+        // 7.27.0 : une entree importee d'une vieille sauvegarde ("legacy:<nom>") faisait doublon avec la vraie entree
+        // de la meme serie (meme site, meme nom) et affichait un ancien episode. On retire le doublon legacy ; la vraie entree reste.
+        function dropLegacyDuplicates() {
+            try {
+                const all = GM_getValue(STORE_KEY, {});
+                const real = {};
+                Object.keys(all).forEach((k) => { const e = all[k]; if (e && String(e.seriesUrl).indexOf('legacy:') !== 0) real[e.site + '|' + e.seriesName] = k; });
+                let n = 0;
+                Object.keys(all).forEach((k) => {
+                    const e = all[k];
+                    if (e && String(e.seriesUrl).indexOf('legacy:') === 0 && real[e.site + '|' + e.seriesName]) { console.log('[AnimeTracker v6] doublon legacy retire : ' + e.seriesName + ' (ep ' + e.episodeNumber + ')'); delete all[k]; n++; }
+                });
+                if (n) GM_setValue(STORE_KEY, all);
+            } catch (e) { console.log('[AnimeTracker v6] nettoyage doublons legacy', e); }
+        }
+        dropLegacyDuplicates();
+
         function loadProgress() {
             const data = GM_getValue(STORE_KEY, {});
             // Etiquette/libelle toujours tires de SITES : une vieille sauvegarde
@@ -2672,8 +2689,41 @@
             return writeBackupFile().then((wrote) => { if (!wrote) downloadHtml('ma-progression-anime-tracker.html'); });
         }
         function exportProgress() { saveProgressBackup(); }
+        // Copies internes (7.28.0) : une photo du suivi + de l'historique par jour (7 derniers jours), gardee dans le
+        // stockage Tampermonkey. Restauration = bouton « Copies internes » (la copie « avant restauration » permet d'annuler).
+        const INTERNAL_BACKUP_DAYS = 7;
+        function takeInternalSnapshot(label) {
+            try {
+                const progress = loadProgress();
+                if (Object.keys(progress).length === 0) return;
+                const all = GM_getValue('internalBackups', {});
+                const day = label || new Date().toISOString().slice(0, 10);
+                if (!label && all[day]) return;
+                all[day] = { at: new Date().toISOString(), progress: progress, history: loadHistory() };
+                const days = Object.keys(all).filter((k) => /^\d{4}-\d{2}-\d{2}$/.test(k)).sort();
+                days.slice(0, Math.max(0, days.length - INTERNAL_BACKUP_DAYS)).forEach((k) => delete all[k]);
+                GM_setValue('internalBackups', all);
+            } catch (e) { console.log('[AnimeTracker v6] copie interne impossible', e); }
+        }
+        function restoreInternalBackup() {
+            const all = GM_getValue('internalBackups', {});
+            const keys = Object.keys(all).sort().reverse();
+            if (!keys.length) { alert('Aucune copie interne pour le moment (la premiere est faite au prochain chargement d\'une page geree).'); return; }
+            const line = (k, i) => (i + 1) + ' = ' + (k === 'avant-restauration' ? 'avant la derniere restauration' : k) + ' (' + Object.keys(all[k].progress || {}).length + ' series)';
+            const pick = prompt('Restaurer une copie interne du suivi :\n' + keys.map(line).join('\n') + '\n\nNumero de la copie (la situation actuelle sera gardee en « avant restauration ») :');
+            const k = keys[Number(pick) - 1];
+            if (!k) return;
+            if (!confirm('Remplacer le suivi et l\'historique actuels par la copie « ' + k + ' » ?')) return;
+            const snap = all[k];
+            takeInternalSnapshot('avant-restauration');
+            saveProgress(snap.progress || {});
+            saveHistory(snap.history || {});
+            alert('Copie restauree. La page va se recharger.');
+            location.reload();
+        }
         function maybeAutoExport() {
             if (Object.keys(loadProgress()).length === 0) return;
+            takeInternalSnapshot();
             const today = new Date().toISOString().slice(0, 10);
             if (GM_getValue('lastAutoExport', null) === today) return;
             saveProgressBackup();
@@ -2843,7 +2893,7 @@
         let overlayEls = null;
         let outroSkipSuspended = false;
         let newEpisodes = {};
-        let latestKnownEpisode = {};
+        let latestKnownEpisode = (function () { try { const v = GM_getValue('latestKnown', {}); return v && typeof v === 'object' ? v : {}; } catch (e) { return {}; } })(); // garde le dernier episode connu entre deux chargements (7.27.0)
         let lastNewEpisodesCheckAt = null;
 
         // ---- Detection "chargement tres lent" (surcharge serveur probable) ----
@@ -3098,6 +3148,8 @@
         // ---- Nouveautes (v6.18) : encart repliable, ouvert d'office tant
         // que la version installee n'a pas ete "vue" (ouverture de l'encart).
         const CHANGELOG = [
+            ['7.28.0', ['Sauvegarde : copies internes automatiques (une par jour, 7 derniers jours) du suivi et de l’historique, gardées dans Tampermonkey. Bouton « Copies internes » (Plus > Sauvegarde) ou commande du menu pour restaurer ; la situation d’avant restauration est conservée.']],
+            ['7.27.0', ['Suivi : le dernier épisode connu est gardé entre deux chargements (plus de « ? » en attendant la vérification). Doublons : une série importée d’une ancienne sauvegarde (Esprit Donghua) n’apparaît plus deux fois avec un ancien épisode.']],
             ['7.26.3', ['Anime-Sama : le site a déménagé de anime-sama.to vers anime-sama.tv (13/12/2026) : le script fonctionne de nouveau sur le nouveau domaine, et le suivi déjà enregistré est repris automatiquement.']],
             ['7.26.2', ['Anime-Sama : si la liste des hébergeurs est absente ou illisible, les épisodes ne sont plus tous écartés. Traductions : une traduction qui s’arrête sans fichier n’est plus relancée en boucle.']],
             ['7.26.1', ['Anime-Sama : correctif du cache des liens (deux séries ou saisons pouvaient se partager l’adresse vidéo d’un même repère) et refus des adresses vidéo hors ansembed / sibnet.']],
@@ -4969,6 +5021,7 @@
                 });
                 const firstCheck = !lastNewEpisodesCheckAt;
                 lastNewEpisodesCheckAt = new Date();
+                try { GM_setValue('latestKnown', latestKnownEpisode); } catch (e) {}
                 pushToSidebar();
                 if (changed || firstCheck) buildPersistentPanel();
                 refreshTrackingPopup();
@@ -5557,6 +5610,7 @@
                 plusMenuItem([menuItem('sauvegarde', 'Sauvegarde',
                     '<div class="vc-row"><button id="ep-export-panel">Exporter</button><button id="ep-import-panel">Importer</button></div>' +
                     '<button id="ep-choose-backup">Fichier de sauvegarde</button>' +
+                    '<button id="ep-internal-backups" title="7 derniers jours, gardés dans Tampermonkey">Copies internes</button>' +
                     '<button id="ep-reauth-backup">Redonner l\'accès</button>' +
                     '<span id="ep-backup-status" class="vc-note"></span>' +
                     '<input type="file" id="ep-import-file" accept=".html,.htm" style="display:none;">'),
@@ -5610,6 +5664,8 @@
                 });
             }
 
+            const internalBtn = panel.querySelector('#ep-internal-backups');
+            if (internalBtn) internalBtn.addEventListener('click', restoreInternalBackup);
             const chooseBackupBtn = panel.querySelector('#ep-choose-backup');
             if (chooseBackupBtn) chooseBackupBtn.addEventListener('click', chooseBackupFile);
             const reauthBackupBtn = panel.querySelector('#ep-reauth-backup');
@@ -5683,6 +5739,7 @@
         });
         GM_registerMenuCommand('Exporter en fichier', exportProgress);
         GM_registerMenuCommand('Choisir le fichier de sauvegarde', chooseBackupFile);
+        GM_registerMenuCommand('Restaurer une copie interne', restoreInternalBackup);
         GM_registerMenuCommand('Ouvrir le lecteur', () => startEpisode(getEpisodeInfoForCurrentPage(), 'commande menu'));
 
         // Vignettes anime-sama (v6.18) : elles menent a la page de saison, ou

@@ -1576,3 +1576,9 @@ Revue de bugs de 7.26.0. (1) sLiensRecus etait indexe par le seul repere lien:N
 ## 7.26.3 (2026-12-13) - Anime-Sama : nouveau domaine anime-sama.tv
 Cause : le site a demenage de anime-sama.to vers anime-sama.tv le 13/12/2026 (.to redirige vers /transfert/) ; le script n'etait @match que sur .to. Format de page inchange (eps, epsJeton, /api/lien.php). Correctif : @match/@connect .tv (+ .to garde), matchesUrl, liens, fiche, accueil ; migration unique (cle GM `asTvMigrated`) des adresses .to -> .tv dans progress, watchHistory et autres stockages (sans ecraser une entree .tv existante).
 Teste : node --check, tests/unit.js ok, installation dans le navigateur d'Atelier, panneau + liste d'episodes affiches sur une page de saison .tv. PAS teste : lecture d'un episode, migration sur de vraies donnees.
+
+## 7.27.0 (2026-12-13) - dernier episode memorise, doublons legacy
+Constat (analyse des 75 sauvegardes quotidiennes de _telechargements) : 3 series Esprit Donghua (Xian Ni, Tun Shi Xing Kong, Yi Nian Yong Heng) existaient en double, une entree `legacy:<nom>` (import v4, ancien episode) + la vraie ; le menu/popup montrait l'ancien. `latestKnownEpisode` n'etait qu'en memoire : "ep 12/?" jusqu'a la fin de la verification (et indefiniment si elle echoue, ex. series .to avant la 7.26.3). Correctifs : GM `latestKnown` persiste apres chaque verification ; dropLegacyDuplicates() au demarrage. PAS teste en vrai.
+
+## 7.28.0 (2026-12-13) - copies internes automatiques
+takeInternalSnapshot() au chargement (1/jour, 7 jours, GM `internalBackups`), restoreInternalBackup() (bouton Plus > Sauvegarde > Copies internes + commande menu ; copie « avant-restauration »). Teste : logique sur donnees factices (voir ci-dessous), build + node --check. PAS teste dans Tampermonkey (prompt/confirm, rechargement).

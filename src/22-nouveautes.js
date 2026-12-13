@@ -1,6 +1,8 @@
         // ---- Nouveautes (v6.18) : encart repliable, ouvert d'office tant
         // que la version installee n'a pas ete "vue" (ouverture de l'encart).
         const CHANGELOG = [
+            ['7.28.0', ['Sauvegarde : copies internes automatiques (une par jour, 7 derniers jours) du suivi et de l’historique, gardées dans Tampermonkey. Bouton « Copies internes » (Plus > Sauvegarde) ou commande du menu pour restaurer ; la situation d’avant restauration est conservée.']],
+            ['7.27.0', ['Suivi : le dernier épisode connu est gardé entre deux chargements (plus de « ? » en attendant la vérification). Doublons : une série importée d’une ancienne sauvegarde (Esprit Donghua) n’apparaît plus deux fois avec un ancien épisode.']],
             ['7.26.3', ['Anime-Sama : le site a déménagé de anime-sama.to vers anime-sama.tv (13/12/2026) : le script fonctionne de nouveau sur le nouveau domaine, et le suivi déjà enregistré est repris automatiquement.']],
             ['7.26.2', ['Anime-Sama : si la liste des hébergeurs est absente ou illisible, les épisodes ne sont plus tous écartés. Traductions : une traduction qui s’arrête sans fichier n’est plus relancée en boucle.']],
             ['7.26.1', ['Anime-Sama : correctif du cache des liens (deux séries ou saisons pouvaient se partager l’adresse vidéo d’un même repère) et refus des adresses vidéo hors ansembed / sibnet.']],

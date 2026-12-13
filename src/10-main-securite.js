@@ -69,6 +69,23 @@
             } catch (e) { console.log('[AnimeTracker v6] migration .to -> .tv', e); }
         })();
 
+        // 7.27.0 : une entree importee d'une vieille sauvegarde ("legacy:<nom>") faisait doublon avec la vraie entree
+        // de la meme serie (meme site, meme nom) et affichait un ancien episode. On retire le doublon legacy ; la vraie entree reste.
+        function dropLegacyDuplicates() {
+            try {
+                const all = GM_getValue(STORE_KEY, {});
+                const real = {};
+                Object.keys(all).forEach((k) => { const e = all[k]; if (e && String(e.seriesUrl).indexOf('legacy:') !== 0) real[e.site + '|' + e.seriesName] = k; });
+                let n = 0;
+                Object.keys(all).forEach((k) => {
+                    const e = all[k];
+                    if (e && String(e.seriesUrl).indexOf('legacy:') === 0 && real[e.site + '|' + e.seriesName]) { console.log('[AnimeTracker v6] doublon legacy retire : ' + e.seriesName + ' (ep ' + e.episodeNumber + ')'); delete all[k]; n++; }
+                });
+                if (n) GM_setValue(STORE_KEY, all);
+            } catch (e) { console.log('[AnimeTracker v6] nettoyage doublons legacy', e); }
+        }
+        dropLegacyDuplicates();
+
         function loadProgress() {
             const data = GM_getValue(STORE_KEY, {});
             // Etiquette/libelle toujours tires de SITES : une vieille sauvegarde
