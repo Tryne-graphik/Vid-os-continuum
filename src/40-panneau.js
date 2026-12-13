@@ -61,11 +61,25 @@
                     // 404 vu 2026-10-06) : retrouver l'episode dans la liste de la
                     // page serie et corriger l'adresse enregistree.
                     if (e.site !== 'esprit-donghua' || !/statut 404/.test(err.message)) throw err;
-                    return relocateEdEpisodeUrl(e).then((url) => fetchPageHtml(url));
+                    return relocateEdEpisodeUrl(e).then((url) => fetchPageHtml(url)).catch((e2) => { episodeGone[e.key] = true; throw e2; });
                 }).then((html) => {
+                    delete episodeGone[e.key];
                     const doc = new DOMParser().parseFromString(html, 'text/html');
                     return site.extract(doc, e.episodeUrl);
-                }).then((info) => { if (info) applyResultFor(e, info, (c) => { if (c) changed = true; }); }).catch(() => {});
+                }).then((info) => {
+                    if (!info) return;
+                    // Le site peut renumeroter (Cang Yuan Tu : 101 enregistre, la page dit maintenant 32 ; la liste va de 32 a 35).
+                    // La page de l'episode enregistre fait foi : on aligne le numero, sinon "dernier" < "vu" (faux "1 nouveau").
+                    if (e.site === 'esprit-donghua' && info.pageUrl === e.episodeUrl && info.episodeNumber && Number(info.episodeNumber) !== Number(e.episodeNumber)
+                        && info.latestEpisodeNumber && Number(info.latestEpisodeNumber) < Number(e.episodeNumber)) {
+                        const prog = loadProgress();
+                        if (prog[e.key]) {
+                            console.log('[AnimeTracker v6] numero realigne sur la page : ' + e.seriesName + ' ' + e.episodeNumber + ' -> ' + info.episodeNumber);
+                            prog[e.key].episodeNumber = Number(info.episodeNumber); saveProgress(prog); e.episodeNumber = Number(info.episodeNumber); changed = true;
+                        }
+                    }
+                    applyResultFor(e, info, (c) => { if (c) changed = true; });
+                }).catch(() => {});
             });
             return checks.then(() => checkNewSeasons()).then(() => {
                 const done = loadSeasonDone();

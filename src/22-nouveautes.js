@@ -1,6 +1,7 @@
         // ---- Nouveautes (v6.18) : encart repliable, ouvert d'office tant
         // que la version installee n'a pas ete "vue" (ouverture de l'encart).
         const CHANGELOG = [
+            ['7.29.0', ['Esprit Donghua : quand le site renumérote une série (Cang Yuan Tu : 101 enregistré, la page dit 32), le numéro vu est réaligné sur la page au lieu d’afficher un faux « 1 nouveau » (dernier 35 < vu 101). Quand la page d’un épisode a disparu du site, la colonne affiche ✗ (au lieu de ?) avec l’explication au survol.']],
             ['7.28.0', ['Sauvegarde : copies internes automatiques (une par jour, 7 derniers jours) du suivi et de l’historique, gardées dans Tampermonkey. Bouton « Copies internes » (Plus > Sauvegarde) ou commande du menu pour restaurer ; la situation d’avant restauration est conservée.']],
             ['7.27.0', ['Suivi : le dernier épisode connu est gardé entre deux chargements (plus de « ? » en attendant la vérification). Doublons : une série importée d’une ancienne sauvegarde (Esprit Donghua) n’apparaît plus deux fois avec un ancien épisode.']],
             ['7.26.3', ['Anime-Sama : le site a déménagé de anime-sama.to vers anime-sama.tv (13/12/2026) : le script fonctionne de nouveau sur le nouveau domaine, et le suivi déjà enregistré est repris automatiquement.']],

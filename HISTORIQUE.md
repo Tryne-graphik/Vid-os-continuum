@@ -1582,3 +1582,6 @@ Constat (analyse des 75 sauvegardes quotidiennes de _telechargements) : 3 series
 
 ## 7.28.0 (2026-12-13) - copies internes automatiques
 takeInternalSnapshot() au chargement (1/jour, 7 jours, GM `internalBackups`), restoreInternalBackup() (bouton Plus > Sauvegarde > Copies internes + commande menu ; copie « avant-restauration »). Teste : logique sur donnees factices (voir ci-dessous), build + node --check. PAS teste dans Tampermonkey (prompt/confirm, rechargement).
+
+## 7.29.0 (2026-12-13) - Esprit Donghua : numeros renumerotes, pages disparues
+Capture utilisateur (7.28.0 installee) : colonne « dernier » a « ? » pour 7 series ED, et Cang Yuan Tu « 101 / 35 -> 1 nouveau ». Mesure sur le site : (1) Cang Yuan Tu : la page s3-e32 dit episodeNumber=32 et la liste va de 32 a 35, le suivi gardait 101 (ancienne numerotation cumulee) -> numero realigne sur la page (seulement si dernier < vu). (2) 404 : Dan Dao Zhizun e193 (la page serie ne liste plus que jusqu'a e83), Guangyin Zhi Wai e45 (une serie « 2 » existe maintenant), Fanren s5-e21 (recherche vide) : pages disparues du site, non retrouvables -> colonne ✗ avec explication au survol (episodeGone). Ni Tian Zhizun 468/554 et Aoshi 8/9 sont exacts. PAS teste dans Tampermonkey ; extraction de la liste verifiee dans le navigateur d'Atelier sur 2 pages reelles.

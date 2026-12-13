@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Anime Tracker Continuum (v6)
 // @namespace    esprit-donghua-tracker-v6
-// @version      7.28.0
+// @version      7.29.0
 // @description  Suite de esprit-donghua-suivi-progression-v4 (v4 restait limite a esprit-donghua.xyz/Odysee) : meme principe (calque plein ecran, jamais recharge, iframe du lecteur natif pilotee par un second script injecte) mais etendu a 4 familles de sites - esprit-donghua.xyz (Odysee), animoflix.to (video.sibnet.ru), anime-sama.to (video.sibnet.ru) et odysee.com en navigation directe (playlist reconstruite via l'API publique Odysee) - avec UNE seule liste de suivi, groupee par site. Script independant de v4 (storage isole) : le fichier v4.36 reste intact sur le disque mais doit etre DESACTIVE dans Tampermonkey pour eviter un doublon de calque sur esprit-donghua.xyz.
 // @match        https://esprit-donghua.xyz/*
 // @match        https://odysee.com/*
@@ -2895,6 +2895,7 @@
         let newEpisodes = {};
         let latestKnownEpisode = (function () { try { const v = GM_getValue('latestKnown', {}); return v && typeof v === 'object' ? v : {}; } catch (e) { return {}; } })(); // garde le dernier episode connu entre deux chargements (7.27.0)
         let lastNewEpisodesCheckAt = null;
+        const episodeGone = {}; // cle -> true : la page de l'episode enregistre n'existe plus sur le site (404) et n'a pas ete retrouvee (7.29.0)
 
         // ---- Detection "chargement tres lent" (surcharge serveur probable) ----
         // Base sur la meme progression de % de buffer que l'affichage normal
@@ -3148,6 +3149,7 @@
         // ---- Nouveautes (v6.18) : encart repliable, ouvert d'office tant
         // que la version installee n'a pas ete "vue" (ouverture de l'encart).
         const CHANGELOG = [
+            ['7.29.0', ['Esprit Donghua : quand le site renumérote une série (Cang Yuan Tu : 101 enregistré, la page dit 32), le numéro vu est réaligné sur la page au lieu d’afficher un faux « 1 nouveau » (dernier 35 < vu 101). Quand la page d’un épisode a disparu du site, la colonne affiche ✗ (au lieu de ?) avec l’explication au survol.']],
             ['7.28.0', ['Sauvegarde : copies internes automatiques (une par jour, 7 derniers jours) du suivi et de l’historique, gardées dans Tampermonkey. Bouton « Copies internes » (Plus > Sauvegarde) ou commande du menu pour restaurer ; la situation d’avant restauration est conservée.']],
             ['7.27.0', ['Suivi : le dernier épisode connu est gardé entre deux chargements (plus de « ? » en attendant la vérification). Doublons : une série importée d’une ancienne sauvegarde (Esprit Donghua) n’apparaît plus deux fois avec un ancien épisode.']],
             ['7.26.3', ['Anime-Sama : le site a déménagé de anime-sama.to vers anime-sama.tv (13/12/2026) : le script fonctionne de nouveau sur le nouveau domaine, et le suivi déjà enregistré est repris automatiquement.']],
@@ -5008,11 +5010,25 @@
                     // 404 vu 2026-10-06) : retrouver l'episode dans la liste de la
                     // page serie et corriger l'adresse enregistree.
                     if (e.site !== 'esprit-donghua' || !/statut 404/.test(err.message)) throw err;
-                    return relocateEdEpisodeUrl(e).then((url) => fetchPageHtml(url));
+                    return relocateEdEpisodeUrl(e).then((url) => fetchPageHtml(url)).catch((e2) => { episodeGone[e.key] = true; throw e2; });
                 }).then((html) => {
+                    delete episodeGone[e.key];
                     const doc = new DOMParser().parseFromString(html, 'text/html');
                     return site.extract(doc, e.episodeUrl);
-                }).then((info) => { if (info) applyResultFor(e, info, (c) => { if (c) changed = true; }); }).catch(() => {});
+                }).then((info) => {
+                    if (!info) return;
+                    // Le site peut renumeroter (Cang Yuan Tu : 101 enregistre, la page dit maintenant 32 ; la liste va de 32 a 35).
+                    // La page de l'episode enregistre fait foi : on aligne le numero, sinon "dernier" < "vu" (faux "1 nouveau").
+                    if (e.site === 'esprit-donghua' && info.pageUrl === e.episodeUrl && info.episodeNumber && Number(info.episodeNumber) !== Number(e.episodeNumber)
+                        && info.latestEpisodeNumber && Number(info.latestEpisodeNumber) < Number(e.episodeNumber)) {
+                        const prog = loadProgress();
+                        if (prog[e.key]) {
+                            console.log('[AnimeTracker v6] numero realigne sur la page : ' + e.seriesName + ' ' + e.episodeNumber + ' -> ' + info.episodeNumber);
+                            prog[e.key].episodeNumber = Number(info.episodeNumber); saveProgress(prog); e.episodeNumber = Number(info.episodeNumber); changed = true;
+                        }
+                    }
+                    applyResultFor(e, info, (c) => { if (c) changed = true; });
+                }).catch(() => {});
             });
             return checks.then(() => checkNewSeasons()).then(() => {
                 const done = loadSeasonDone();
@@ -5377,7 +5393,7 @@
                 html += '<tr style="border-bottom:1px solid #222;' + (nb ? 'color:#ffb300;font-weight:bold;' : waiting ? 'color:#b07cff;' : '') + '">' +
                     '<td style="padding:6px 4px;" title="' + escapeHtml(e.seriesName) + '">' + escapeHtml(displayName(e.seriesName)) + (curSeason ? ' &middot; ' + escapeHtml(seasonLabel(curSeason.n)) : '') + (waiting ? ' <span style="font-size:10px;">(' + (ignored ? escapeHtml(seasonLabel(ignored)) + ' ignoree' : 'saison finie, en attente') + ')</span>' : '') + '</td>' +
                     '<td style="padding:6px 4px;">' + (e.episodeNumber || '?') + '</td>' +
-                    '<td style="padding:6px 4px;">' + (latest || '?') + '</td>' +
+                    '<td style="padding:6px 4px;"' + (!latest && episodeGone[e.key] ? ' title="Page de cet episode introuvable sur le site (supprimee ou renommee)"' : '') + '>' + (latest || (episodeGone[e.key] ? '&#10007;' : '?')) + '</td>' +
                     '<td style="padding:6px 4px;font-weight:normal;color:#aaa;">' + (formatRelativeDays(e.watchedAt) || '') + '</td>' +
                     '<td style="padding:6px 4px;text-align:right;"><a href="' + escapeHtml(link) + '" style="color:' + (nb ? '#000;background:#ffb300' : '#fff;background:#333') + ';text-decoration:none;padding:4px 8px;border-radius:4px;white-space:nowrap;">' + action + '</a></td>' +
                     '<td style="padding:6px 2px;"><button class="ep-tracking-info" data-key="' + escapeHtml(e.key) + '" title="Fiche : synopsis, genres" style="background:none;border:1px solid #03d0fc;border-radius:4px;color:#03d0fc;cursor:pointer;font-size:12px;padding:2px 6px;">&#8505;</button></td>' +

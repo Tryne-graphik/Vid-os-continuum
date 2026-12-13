@@ -11,6 +11,7 @@
         let newEpisodes = {};
         let latestKnownEpisode = (function () { try { const v = GM_getValue('latestKnown', {}); return v && typeof v === 'object' ? v : {}; } catch (e) { return {}; } })(); // garde le dernier episode connu entre deux chargements (7.27.0)
         let lastNewEpisodesCheckAt = null;
+        const episodeGone = {}; // cle -> true : la page de l'episode enregistre n'existe plus sur le site (404) et n'a pas ete retrouvee (7.29.0)
 
         // ---- Detection "chargement tres lent" (surcharge serveur probable) ----
         // Base sur la meme progression de % de buffer que l'affichage normal
