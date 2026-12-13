@@ -24,8 +24,8 @@
             return tryNext(0);
         }
         function siteSynopsis(info) {
-            const slug = ((info.seriesUrl || '').match(/anime-sama\.to\/catalogue\/([^/]+)/) || [])[1];
-            const url = slug ? 'https://anime-sama.to/catalogue/' + slug + '/' : info.seriesUrl;
+            const slug = ((info.seriesUrl || '').match(/anime-sama\.(?:to|tv)\/catalogue\/([^/]+)/) || [])[1];
+            const url = slug ? 'https://anime-sama.tv/catalogue/' + slug + '/' : info.seriesUrl;
             if (!url) return Promise.resolve(null);
             const fromDoc = (doc) => {
                 const cands = [];

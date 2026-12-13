@@ -208,7 +208,7 @@
         // ---- Extension SideBar (v7.5) : episodes a rattraper + sites, envoyes apres chaque verification ----
         // Sans l'extension, chrome.runtime.sendMessage n'existe pas sur la page : rien n'est envoye.
         const SIDEBAR_ID = 'pehcomonbbdeofffncancicelkcbgldi';
-        const SITE_HOMES = { 'esprit-donghua': 'https://esprit-donghua.xyz/', animoflix: 'https://animoflix.to/', 'anime-sama': 'https://anime-sama.to/', odysee: 'https://odysee.com/' };
+        const SITE_HOMES = { 'esprit-donghua': 'https://esprit-donghua.xyz/', animoflix: 'https://animoflix.to/', 'anime-sama': 'https://anime-sama.tv/', odysee: 'https://odysee.com/' };
         function pushToSidebar() {
             const rt = (typeof unsafeWindow !== 'undefined' ? unsafeWindow : window).chrome?.runtime;
             if (!rt || !rt.sendMessage) return;

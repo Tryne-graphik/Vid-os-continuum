@@ -488,12 +488,12 @@
         function findEpisodeElsewhere(info, deadEmbeds) {
             const n = Number(info.episodeNumber);
             const url = info.resumeUrl || info.pageUrl || '';
-            const m = url.match(/animoflix\.to\/anime\/([^/]+)\/saison-(\d+)\/([^/]+)\//) || url.match(/anime-sama\.to\/catalogue\/([^/]+)\/saison(\d+)\/([^/#]+)/);
+            const m = url.match(/animoflix\.to\/anime\/([^/]+)\/saison-(\d+)\/([^/]+)\//) || url.match(/anime-sama\.(?:to|tv)\/catalogue\/([^/]+)\/saison(\d+)\/([^/#]+)/);
             if (!m || !n) return Promise.resolve([]);
             const [, slug, season, lang] = m;
             const tries = [];
             if (info.site !== 'anime-sama') {
-                const u = 'https://anime-sama.to/catalogue/' + slug + '/saison' + season + '/' + lang + '/#ep=' + n;
+                const u = 'https://anime-sama.tv/catalogue/' + slug + '/saison' + season + '/' + lang + '/#ep=' + n;
                 tries.push(fetchPageHtml(u).then((html) => SITE_ANIME_SAMA.extract(new DOMParser().parseFromString(html, 'text/html'), u))
                     .then((i) => (i && i.embedByIndex[n - 1] && deadEmbeds.indexOf(i.embedByIndex[n - 1]) === -1 ? { label: 'Anime-Sama', url: u } : null)));
             }

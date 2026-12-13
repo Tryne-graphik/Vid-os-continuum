@@ -169,7 +169,7 @@
         // Tout le domaine (voir commentaire equivalent sur Animoflix
         // ci-dessus) - isPlayablePage() reste limite aux vraies pages de
         // saison/langue (presence de #playerDF).
-        matchesUrl(url) { return url.indexOf('https://anime-sama.to/') === 0; },
+        matchesUrl(url) { return url.indexOf('https://anime-sama.tv/') === 0 || url.indexOf('https://anime-sama.to/') === 0; },
         isPlayablePage(doc) { return !!doc.getElementById('playerDF'); },
         extract(doc, pageUrl) {
             // Depuis le 12/11/2026 la liste est ecrite dans la page (<script data-source="bdd">) avec des

@@ -1,11 +1,12 @@
 // ==UserScript==
 // @name         Anime Tracker Continuum (v6)
 // @namespace    esprit-donghua-tracker-v6
-// @version      7.26.2
+// @version      7.26.3
 // @description  Suite de esprit-donghua-suivi-progression-v4 (v4 restait limite a esprit-donghua.xyz/Odysee) : meme principe (calque plein ecran, jamais recharge, iframe du lecteur natif pilotee par un second script injecte) mais etendu a 4 familles de sites - esprit-donghua.xyz (Odysee), animoflix.to (video.sibnet.ru), anime-sama.to (video.sibnet.ru) et odysee.com en navigation directe (playlist reconstruite via l'API publique Odysee) - avec UNE seule liste de suivi, groupee par site. Script independant de v4 (storage isole) : le fichier v4.36 reste intact sur le disque mais doit etre DESACTIVE dans Tampermonkey pour eviter un doublon de calque sur esprit-donghua.xyz.
 // @match        https://esprit-donghua.xyz/*
 // @match        https://odysee.com/*
 // @match        https://animoflix.to/*
+// @match        https://anime-sama.tv/*
 // @match        https://anime-sama.to/*
 // @match        https://video.sibnet.ru/*
 // @match        https://ansembed.net/*
@@ -18,6 +19,7 @@
 // @resource     vcCinzel https://raw.githubusercontent.com/Tryne-graphik/Vid-os-continuum/master/themes/cinzel.woff2
 // @connect      esprit-donghua.xyz
 // @connect      animoflix.to
+// @connect      anime-sama.tv
 // @connect      anime-sama.to
 // @connect      api.na-backend.odysee.com
 // @connect      odysee.com
@@ -1275,7 +1277,7 @@
         // Tout le domaine (voir commentaire equivalent sur Animoflix
         // ci-dessus) - isPlayablePage() reste limite aux vraies pages de
         // saison/langue (presence de #playerDF).
-        matchesUrl(url) { return url.indexOf('https://anime-sama.to/') === 0; },
+        matchesUrl(url) { return url.indexOf('https://anime-sama.tv/') === 0 || url.indexOf('https://anime-sama.to/') === 0; },
         isPlayablePage(doc) { return !!doc.getElementById('playerDF'); },
         extract(doc, pageUrl) {
             // Depuis le 12/11/2026 la liste est ecrite dans la page (<script data-source="bdd">) avec des
@@ -1754,7 +1756,7 @@
     const SITE_LINKS = [
         ['Esprit Donghua', 'https://esprit-donghua.xyz/'],
         ['Animoflix', 'https://animoflix.to/'],
-        ['Anime-Sama', 'https://anime-sama.to/'],
+        ['Anime-Sama', 'https://anime-sama.tv/'],
         ['Odysee', 'https://odysee.com/']
     ];
     const OPEN_MODES = [['tab', 'Nouvel onglet'], ['window', 'Nouvelle fenetre'], ['same', 'Cet onglet']];
@@ -1879,6 +1881,24 @@
                 episodeUrl: episodeUrl, watchedAt: watched
             };
         }
+
+        // 13/12/2026 : Anime-Sama est passe de .to a .tv. Une seule fois, on renomme dans les stockages
+        // les cles et adresses en .to ; une entree deja presente en .tv n'est jamais ecrasee.
+        (function migrateAnimeSamaTv() {
+            try {
+                if (GM_getValue('asTvMigrated', false)) return;
+                const fix = (v) => typeof v === 'string' ? v.replace(/anime-sama\.to\//g, 'anime-sama.tv/') : Array.isArray(v) ? v.map(fix) : v && typeof v === 'object' ? Object.keys(v).reduce((o, k) => { o[fix(k)] = fix(v[k]); return o; }, {}) : v;
+                ['progress', 'watchHistory', 'excludedSeries', 'seasonDone', 'seasonDismissed', 'newSeasons', 'resumePositions', 'youtubeChannelAssociations', 'youtubeOverrides', 'ficheCache'].forEach((k) => {
+                    const old = GM_getValue(k, null);
+                    if (!old || JSON.stringify(old).indexOf('anime-sama.to/') === -1) return;
+                    const mig = fix(old);
+                    if (Array.isArray(old)) { GM_setValue(k, mig); return; }
+                    const cur = Object.assign({}, mig, Object.keys(old).reduce((o, x) => { const nk = fix(x); if (nk !== x && old[nk] !== undefined) o[nk] = old[nk]; return o; }, {}));
+                    GM_setValue(k, cur);
+                });
+                GM_setValue('asTvMigrated', true);
+            } catch (e) { console.log('[AnimeTracker v6] migration .to -> .tv', e); }
+        })();
 
         function loadProgress() {
             const data = GM_getValue(STORE_KEY, {});
@@ -3078,6 +3098,7 @@
         // ---- Nouveautes (v6.18) : encart repliable, ouvert d'office tant
         // que la version installee n'a pas ete "vue" (ouverture de l'encart).
         const CHANGELOG = [
+            ['7.26.3', ['Anime-Sama : le site a déménagé de anime-sama.to vers anime-sama.tv (13/12/2026) : le script fonctionne de nouveau sur le nouveau domaine, et le suivi déjà enregistré est repris automatiquement.']],
             ['7.26.2', ['Anime-Sama : si la liste des hébergeurs est absente ou illisible, les épisodes ne sont plus tous écartés. Traductions : une traduction qui s’arrête sans fichier n’est plus relancée en boucle.']],
             ['7.26.1', ['Anime-Sama : correctif du cache des liens (deux séries ou saisons pouvaient se partager l’adresse vidéo d’un même repère) et refus des adresses vidéo hors ansembed / sibnet.']],
             ['7.26.0', ['Anime-Sama : le site a change de format le 12/11/2026 (liste des épisodes écrite dans la page, adresses vidéo demandées une à une au site) : le suivi et le lecteur refonctionnent.']],
@@ -3884,12 +3905,12 @@
         function findEpisodeElsewhere(info, deadEmbeds) {
             const n = Number(info.episodeNumber);
             const url = info.resumeUrl || info.pageUrl || '';
-            const m = url.match(/animoflix\.to\/anime\/([^/]+)\/saison-(\d+)\/([^/]+)\//) || url.match(/anime-sama\.to\/catalogue\/([^/]+)\/saison(\d+)\/([^/#]+)/);
+            const m = url.match(/animoflix\.to\/anime\/([^/]+)\/saison-(\d+)\/([^/]+)\//) || url.match(/anime-sama\.(?:to|tv)\/catalogue\/([^/]+)\/saison(\d+)\/([^/#]+)/);
             if (!m || !n) return Promise.resolve([]);
             const [, slug, season, lang] = m;
             const tries = [];
             if (info.site !== 'anime-sama') {
-                const u = 'https://anime-sama.to/catalogue/' + slug + '/saison' + season + '/' + lang + '/#ep=' + n;
+                const u = 'https://anime-sama.tv/catalogue/' + slug + '/saison' + season + '/' + lang + '/#ep=' + n;
                 tries.push(fetchPageHtml(u).then((html) => SITE_ANIME_SAMA.extract(new DOMParser().parseFromString(html, 'text/html'), u))
                     .then((i) => (i && i.embedByIndex[n - 1] && deadEmbeds.indexOf(i.embedByIndex[n - 1]) === -1 ? { label: 'Anime-Sama', url: u } : null)));
             }
@@ -4144,8 +4165,8 @@
             return tryNext(0);
         }
         function siteSynopsis(info) {
-            const slug = ((info.seriesUrl || '').match(/anime-sama\.to\/catalogue\/([^/]+)/) || [])[1];
-            const url = slug ? 'https://anime-sama.to/catalogue/' + slug + '/' : info.seriesUrl;
+            const slug = ((info.seriesUrl || '').match(/anime-sama\.(?:to|tv)\/catalogue\/([^/]+)/) || [])[1];
+            const url = slug ? 'https://anime-sama.tv/catalogue/' + slug + '/' : info.seriesUrl;
             if (!url) return Promise.resolve(null);
             const fromDoc = (doc) => {
                 const cands = [];
@@ -5082,7 +5103,7 @@
         // ---- Extension SideBar (v7.5) : episodes a rattraper + sites, envoyes apres chaque verification ----
         // Sans l'extension, chrome.runtime.sendMessage n'existe pas sur la page : rien n'est envoye.
         const SIDEBAR_ID = 'pehcomonbbdeofffncancicelkcbgldi';
-        const SITE_HOMES = { 'esprit-donghua': 'https://esprit-donghua.xyz/', animoflix: 'https://animoflix.to/', 'anime-sama': 'https://anime-sama.to/', odysee: 'https://odysee.com/' };
+        const SITE_HOMES = { 'esprit-donghua': 'https://esprit-donghua.xyz/', animoflix: 'https://animoflix.to/', 'anime-sama': 'https://anime-sama.tv/', odysee: 'https://odysee.com/' };
         function pushToSidebar() {
             const rt = (typeof unsafeWindow !== 'undefined' ? unsafeWindow : window).chrome?.runtime;
             if (!rt || !rt.sendMessage) return;

@@ -51,6 +51,24 @@
             };
         }
 
+        // 13/12/2026 : Anime-Sama est passe de .to a .tv. Une seule fois, on renomme dans les stockages
+        // les cles et adresses en .to ; une entree deja presente en .tv n'est jamais ecrasee.
+        (function migrateAnimeSamaTv() {
+            try {
+                if (GM_getValue('asTvMigrated', false)) return;
+                const fix = (v) => typeof v === 'string' ? v.replace(/anime-sama\.to\//g, 'anime-sama.tv/') : Array.isArray(v) ? v.map(fix) : v && typeof v === 'object' ? Object.keys(v).reduce((o, k) => { o[fix(k)] = fix(v[k]); return o; }, {}) : v;
+                ['progress', 'watchHistory', 'excludedSeries', 'seasonDone', 'seasonDismissed', 'newSeasons', 'resumePositions', 'youtubeChannelAssociations', 'youtubeOverrides', 'ficheCache'].forEach((k) => {
+                    const old = GM_getValue(k, null);
+                    if (!old || JSON.stringify(old).indexOf('anime-sama.to/') === -1) return;
+                    const mig = fix(old);
+                    if (Array.isArray(old)) { GM_setValue(k, mig); return; }
+                    const cur = Object.assign({}, mig, Object.keys(old).reduce((o, x) => { const nk = fix(x); if (nk !== x && old[nk] !== undefined) o[nk] = old[nk]; return o; }, {}));
+                    GM_setValue(k, cur);
+                });
+                GM_setValue('asTvMigrated', true);
+            } catch (e) { console.log('[AnimeTracker v6] migration .to -> .tv', e); }
+        })();
+
         function loadProgress() {
             const data = GM_getValue(STORE_KEY, {});
             // Etiquette/libelle toujours tires de SITES : une vieille sauvegarde

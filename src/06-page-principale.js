@@ -18,7 +18,7 @@
     const SITE_LINKS = [
         ['Esprit Donghua', 'https://esprit-donghua.xyz/'],
         ['Animoflix', 'https://animoflix.to/'],
-        ['Anime-Sama', 'https://anime-sama.to/'],
+        ['Anime-Sama', 'https://anime-sama.tv/'],
         ['Odysee', 'https://odysee.com/']
     ];
     const OPEN_MODES = [['tab', 'Nouvel onglet'], ['window', 'Nouvelle fenetre'], ['same', 'Cet onglet']];
